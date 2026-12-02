@@ -1,7 +1,11 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
-[ext_resource type="Script" path="res://scripts/interactable.gd" id="2_interactable"]
+[ext_resource type="Script" path="res://scripts/attraction.gd" id="2_attraction"]
+[ext_resource type="Script" path="res://scripts/game_area_controller.gd" id="3_controller"]
+[ext_resource type="Resource" path="res://data/arcade.tres" id="4_arcade_data"]
+[ext_resource type="PackedScene" path="res://scenes/actors/guest.tscn" id="5_guest"]
+[ext_resource type="Script" path="res://resources/attraction_data.gd" id="6_attraction_data"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(24, 0.2, 24)
@@ -29,6 +33,14 @@ ambient_light_color = Color(0.55, 0.59, 0.66, 1)
 ambient_light_energy = 0.7
 
 [node name="TestRoom" type="Node3D"]
+script = ExtResource("3_controller")
+buildable_attractions = Array[ExtResource("6_attraction_data")]([ExtResource("4_arcade_data")])
+guest_scene = ExtResource("5_guest")
+guest_spawn_interval = 12.0
+guest_spawn_position = Vector3(-5, 0, 7)
+placement_grid_size = 1.0
+placement_bounds = Vector2(11, 11)
+placement_surface_height = 0.0
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_test_room")
@@ -49,8 +61,9 @@ shape = SubResource("BoxShape3D_floor")
 
 [node name="ArcadeMachine" type="StaticBody3D" parent="."]
 position = Vector3(0, 0.9, -1.5)
-script = ExtResource("2_interactable")
+script = ExtResource("2_attraction")
 interaction_prompt = "Play the arcade machine"
+data = ExtResource("4_arcade_data")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="ArcadeMachine"]
 mesh = SubResource("BoxMesh_arcade")
@@ -60,4 +73,5 @@ surface_material_override/0 = SubResource("StandardMaterial3D_arcade")
 shape = SubResource("BoxShape3D_arcade")
 
 [node name="Player" parent="." instance=ExtResource("1_player")]
+unique_name_in_owner = true
 position = Vector3(0, 0, 3)
