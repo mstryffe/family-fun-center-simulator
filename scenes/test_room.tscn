@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
 [ext_resource type="Script" path="res://scripts/attraction.gd" id="2_attraction"]
@@ -6,6 +6,8 @@
 [ext_resource type="Resource" path="res://data/arcade.tres" id="4_arcade_data"]
 [ext_resource type="PackedScene" path="res://scenes/actors/guest.tscn" id="5_guest"]
 [ext_resource type="Script" path="res://resources/attraction_data.gd" id="6_attraction_data"]
+[ext_resource type="PackedScene" path="res://scenes/world/trash_can.tscn" id="7_trash_can"]
+[ext_resource type="PackedScene" path="res://scenes/world/trash.tscn" id="8_trash"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
 size = Vector3(24, 0.2, 24)
@@ -38,6 +40,8 @@ buildable_attractions = Array[ExtResource("6_attraction_data")]([ExtResource("4_
 guest_scene = ExtResource("5_guest")
 guest_spawn_interval = 12.0
 guest_spawn_position = Vector3(-5, 0, 7)
+guest_wander_bounds = Vector2(9.5, 9.5)
+guest_exit_position = Vector3(0, 0, 12.5)
 placement_grid_size = 1.0
 placement_bounds = Vector2(11, 11)
 placement_surface_height = 0.0
@@ -75,3 +79,9 @@ shape = SubResource("BoxShape3D_arcade")
 [node name="Player" parent="." instance=ExtResource("1_player")]
 unique_name_in_owner = true
 position = Vector3(0, 0, 3)
+
+[node name="TrashCan" parent="." instance=ExtResource("7_trash_can")]
+position = Vector3(3, 0, -2)
+
+[node name="Trash" parent="." instance=ExtResource("8_trash")]
+position = Vector3(-3, 0.05, 2)

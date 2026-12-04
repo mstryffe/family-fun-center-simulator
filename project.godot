@@ -17,6 +17,7 @@ run/main_scene="res://scenes/test_room.tscn"
 
 [autoload]
 
+Global="*res://autoload/global.gd"
 Economy="*res://autoload/economy.gd"
 GameClock="*res://autoload/game_clock.gd"
 Reputation="*res://autoload/reputation.gd"
@@ -55,6 +56,10 @@ rotate_placement={
 place_object={
 "deadzone": 0.2,
 "events": [Object(InputEventMouseButton,"button_index":1,"pressed":true)]
+}
+toggle_debug_mode={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":91)]
 }
 
 [display]

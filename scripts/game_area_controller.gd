@@ -4,6 +4,8 @@ extends Node3D
 @export var guest_scene: PackedScene
 @export var guest_spawn_interval: float = 12.0
 @export var guest_spawn_position: Vector3 = Vector3(-5.0, 0.0, 7.0)
+@export var guest_wander_bounds: Vector2 = Vector2(9.5, 9.5)
+@export var guest_exit_position: Vector3 = Vector3(0.0, 0.0, 12.5)
 @export var placement_grid_size: float = 1.0
 @export var placement_bounds: Vector2 = Vector2(11.0, 11.0)
 @export var placement_surface_height: float = 0.0
@@ -27,6 +29,7 @@ var placement_rotation: float = 0.0
 var selected_attraction_data: AttractionData
 var placed_attractions: Dictionary = {}
 var attraction_data_by_id: Dictionary = {}
+var attraction_price_controls: Dictionary = {}
 
 
 func _ready() -> void:
@@ -35,6 +38,7 @@ func _ready() -> void:
 	_create_guest_spawner()
 	_connect_signals()
 	_load_save()
+	_register_current_attractions()
 
 
 func _index_buildable_attractions() -> void:
@@ -45,10 +49,12 @@ func _index_buildable_attractions() -> void:
 			push_error("Buildable attractions require an ID and a scene")
 			continue
 		attraction_data_by_id[data.attraction_id] = data
+		Economy.register_attraction_type(data)
 
 
 func _connect_signals() -> void:
 	Economy.money_changed.connect(_refresh_hud)
+	Economy.attraction_price_changed.connect(_refresh_attraction_price_control)
 	GameClock.hour_changed.connect(_refresh_clock)
 	GameClock.day_started.connect(_on_day_started)
 	GameClock.day_ended.connect(_on_day_ended)
@@ -99,7 +105,7 @@ func _create_ui() -> void:
 
 	build_menu = PanelContainer.new()
 	build_menu.position = Vector2(16, 112)
-	build_menu.custom_minimum_size = Vector2(280, 220)
+	build_menu.custom_minimum_size = Vector2(380, 360)
 	build_menu.visible = false
 	hud.add_child(build_menu)
 	var margin := MarginContainer.new()
@@ -108,11 +114,17 @@ func _create_ui() -> void:
 	margin.add_theme_constant_override("margin_top", 12)
 	margin.add_theme_constant_override("margin_bottom", 12)
 	build_menu.add_child(margin)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(350, 330)
+	margin.add_child(scroll)
 	var layout := VBoxContainer.new()
-	margin.add_child(layout)
+	scroll.add_child(layout)
 	var title := Label.new()
 	title.text = "Build Menu (F or Esc to close)"
 	layout.add_child(title)
+	var price_heading := Label.new()
+	price_heading.text = "Guest prices per play"
+	layout.add_child(price_heading)
 	if attraction_data_by_id.is_empty():
 		var empty_label := Label.new()
 		empty_label.text = "No attractions available."
@@ -121,6 +133,25 @@ func _create_ui() -> void:
 		for data: AttractionData in buildable_attractions:
 			if data == null or not attraction_data_by_id.has(data.attraction_id):
 				continue
+			var price_row := HBoxContainer.new()
+			var price_label := Label.new()
+			price_label.text = data.display_name
+			price_row.add_child(price_label)
+			var price_control := SpinBox.new()
+			price_control.min_value = 0.0
+			price_control.max_value = 1000.0
+			price_control.step = 0.25
+			price_control.value = Economy.get_attraction_price(
+				data.attraction_id,
+				data.play_price
+			)
+			price_control.value_changed.connect(
+				_on_attraction_price_changed.bind(data.attraction_id)
+			)
+			price_row.add_child(price_control)
+			layout.add_child(price_row)
+			attraction_price_controls[data.attraction_id] = price_control
+
 			var button := Button.new()
 			button.text = "Purchase %s - $%0.2f" % [data.display_name, data.purchase_price]
 			button.pressed.connect(_start_placement.bind(data))
@@ -141,7 +172,7 @@ func _create_ui() -> void:
 
 	day_summary = PanelContainer.new()
 	day_summary.position = Vector2(420, 220)
-	day_summary.size = Vector2(300, 180)
+	day_summary.custom_minimum_size = Vector2(360, 300)
 	day_summary.visible = false
 	hud.add_child(day_summary)
 
@@ -332,7 +363,20 @@ func _spawn_guest() -> void:
 		return
 	var guest := guest_scene.instantiate() as Guest
 	guest.position = guest_spawn_position
+	guest.wander_bounds = guest_wander_bounds
+	guest.exit_position = to_global(guest_exit_position)
+	guest.wander_transform = global_transform
 	add_child(guest)
+
+
+func _on_attraction_price_changed(price: float, attraction_id: String) -> void:
+	Economy.set_attraction_price(attraction_id, price)
+
+
+func _refresh_attraction_price_control(attraction_id: String, price: float) -> void:
+	var control := attraction_price_controls.get(attraction_id) as SpinBox
+	if control:
+		control.set_value_no_signal(price)
 
 
 func _refresh_hud(_amount: float = 0.0) -> void:
@@ -352,8 +396,18 @@ func _refresh_rating(_rating: float) -> void:
 
 func _on_day_started(day: int) -> void:
 	Economy.begin_day()
+	_register_current_attractions()
 	day_summary.visible = false
 	_set_ui_state(false, false)
+
+
+func _register_current_attractions() -> void:
+	for attraction: Attraction in get_tree().get_nodes_in_group("attraction"):
+		if not attraction.is_queued_for_deletion() and attraction.data:
+			Economy.register_attraction_instance(
+				attraction.instance_id,
+				attraction.data.display_name
+			)
 
 
 func _on_day_ended(day: int) -> void:
@@ -374,6 +428,33 @@ func _on_day_ended(day: int) -> void:
 	var rating := Label.new()
 	rating.text = "Rating: %.1f / 5" % Reputation.rating
 	layout.add_child(rating)
+	var earnings_heading := Label.new()
+	earnings_heading.text = "Earnings by attraction"
+	layout.add_child(earnings_heading)
+	var earnings_scroll := ScrollContainer.new()
+	earnings_scroll.custom_minimum_size = Vector2(320, 120)
+	layout.add_child(earnings_scroll)
+	var earnings_list := VBoxContainer.new()
+	earnings_scroll.add_child(earnings_list)
+	var attraction_ids: Array = Economy.attraction_income_today.keys()
+	attraction_ids.sort()
+	var name_counts: Dictionary = {}
+	for attraction_id: String in attraction_ids:
+		var earnings: Dictionary = Economy.attraction_income_today[attraction_id]
+		var display_name: String = str(earnings.get("display_name", attraction_id))
+		var instance_number: int = int(name_counts.get(display_name, 0)) + 1
+		name_counts[display_name] = instance_number
+		var line := Label.new()
+		line.text = "%s #%d: $%0.2f" % [
+			display_name,
+			instance_number,
+			float(earnings.get("amount", 0.0)),
+		]
+		earnings_list.add_child(line)
+	if attraction_ids.is_empty():
+		var empty_earnings := Label.new()
+		empty_earnings.text = "No attraction income today."
+		earnings_list.add_child(empty_earnings)
 	var continue_button := Button.new()
 	continue_button.text = "Start Next Day"
 	continue_button.pressed.connect(_advance_day)

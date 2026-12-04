@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="GuestTypeData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/guest_type_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+guest_type_id = "family"
+min_budget = 8.0
+max_budget = 24.0
+min_visit_seconds = 60.0
+max_visit_seconds = 90.0
+walk_speed = 1.8
+starting_fun = 55.0
+starting_hunger = 10.0
+starting_patience = 100.0
+fun_decay_per_second = 0.15
+hunger_growth_per_second = 0.25
+patience_decay_per_second = 0.1
+queue_patience_decay_per_second = 0.5
+broken_attraction_patience_penalty_per_second = 2.0
+broken_attraction_satisfaction_penalty_per_second = 0.0025
+appeal_weight = 0.35
+price_weight = 0.25
+queue_weight = 0.2
+distance_weight = 0.2
+fun_satisfaction_weight = 0.55
+hunger_satisfaction_weight = 0.25
+patience_satisfaction_weight = 0.2
+preferred_attraction_ids = PackedStringArray()
+reputation_impact = 0.08

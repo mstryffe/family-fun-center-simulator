@@ -1,3 +1,4 @@
+class_name PlayerController
 extends CharacterBody3D
 
 signal interaction_completed(target: Node)
@@ -5,6 +6,8 @@ signal interaction_completed(target: Node)
 @export var movement_speed: float = 5.0
 @export_range(0.0005, 0.01, 0.0005) var mouse_sensitivity: float = 0.0025
 @export_range(60.0, 89.0, 1.0) var look_limit_degrees: float = 85.0
+
+const TRASH_SCENE: PackedScene = preload("res://scenes/world/trash.tscn")
 
 @onready var head: Node3D = $Head
 @onready var interaction_ray: RayCast3D = $Head/Camera3D/InteractionRay
@@ -15,11 +18,34 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var current_interactable: Interactable
 var ui_owns_mouse: bool = false
 var ui_movement_locked: bool = false
+var repair_movement_locked: bool = false
+var carried_trash: bool = false
+var carried_trash_visual: MeshInstance3D
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	interaction_ray.add_exception(self)
+	add_to_group("player")
+	_create_carried_trash_visual()
+	_refresh_carry_status()
+
+
+func _create_carried_trash_visual() -> void:
+	carried_trash_visual = MeshInstance3D.new()
+	carried_trash_visual.name = "CarriedTrashVisual"
+	var cylinder := CylinderMesh.new()
+	cylinder.top_radius = 0.12
+	cylinder.bottom_radius = 0.12
+	cylinder.height = 0.08
+	carried_trash_visual.mesh = cylinder
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.65, 0.5, 0.25, 1.0)
+	carried_trash_visual.material_override = material
+	carried_trash_visual.position = Vector3(0.35, -0.3, -0.8)
+	carried_trash_visual.rotation_degrees = Vector3(25.0, 0.0, 20.0)
+	carried_trash_visual.visible = false
+	$Head/Camera3D.add_child(carried_trash_visual)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -50,7 +76,7 @@ func _apply_mouse_look(relative_motion: Vector2) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if ui_movement_locked:
+	if ui_movement_locked or repair_movement_locked:
 		velocity.x = 0.0
 		velocity.z = 0.0
 		move_and_slide()
@@ -75,9 +101,6 @@ func _physics_process(delta: float) -> void:
 
 func _update_interaction_target() -> void:
 	var target := _get_interactable_under_crosshair()
-	if target == current_interactable:
-		return
-
 	current_interactable = target
 	interaction_prompt.visible = current_interactable != null
 	if current_interactable != null:
@@ -98,7 +121,60 @@ func _interact_with_target() -> void:
 	if current_interactable == null or not is_instance_valid(current_interactable):
 		return
 
-	current_interactable.interact()
-	interaction_completed.emit(current_interactable)
-	interaction_feedback.text = "Interacted with " + current_interactable.get_interaction_prompt()
+	if carried_trash and not current_interactable is TrashCan:
+		_drop_carried_trash()
+		return
+
+	var target := current_interactable
+	var attraction := target as Attraction
+	var is_repairing := attraction != null and attraction.state == Attraction.State.BROKEN
+	if is_repairing:
+		repair_movement_locked = true
+
+	target.interact()
+	interaction_completed.emit(target)
+	interaction_feedback.text = "Interacted with " + target.get_interaction_prompt()
 	interaction_feedback.visible = true
+
+	if is_repairing:
+		await attraction.repaired
+		repair_movement_locked = false
+
+
+func _drop_carried_trash() -> void:
+	if not carried_trash:
+		return
+
+	var trash := TRASH_SCENE.instantiate() as Trash
+	get_parent().add_child(trash)
+	trash.global_position = global_position - global_basis.z * 0.75
+	trash.global_position.y = 0.05
+	carried_trash = false
+	_refresh_carry_status()
+	interaction_feedback.text = "Dropped trash"
+	interaction_feedback.visible = true
+
+
+func pick_up_trash() -> bool:
+	if carried_trash:
+		return false
+	carried_trash = true
+	_refresh_carry_status()
+	interaction_feedback.text = "Picked up trash"
+	interaction_feedback.visible = true
+	return true
+
+
+func try_dispose_trash() -> bool:
+	if not carried_trash:
+		return false
+	carried_trash = false
+	_refresh_carry_status()
+	interaction_feedback.text = "Trash disposed"
+	interaction_feedback.visible = true
+	return true
+
+
+func _refresh_carry_status() -> void:
+	if carried_trash_visual:
+		carried_trash_visual.visible = carried_trash
