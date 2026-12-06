@@ -7,6 +7,7 @@ extends Resource
 @export var transform: Transform3D = Transform3D.IDENTITY
 @export var in_use: bool = false
 @export var broken: bool = false
+@export var shelf_stock: Dictionary = {}
 
 
 func to_dict() -> Dictionary:
@@ -17,6 +18,7 @@ func to_dict() -> Dictionary:
 		"rotation_y": transform.basis.get_euler().y,
 		"in_use": in_use,
 		"broken": broken,
+		"shelf_stock": shelf_stock.duplicate(true),
 	}
 
 
@@ -34,4 +36,13 @@ static func from_dict(data: Dictionary) -> PlacedAttraction:
 	record.transform = Transform3D(Basis(Vector3.UP, rotation_y), position)
 	record.in_use = bool(data.get("in_use", false))
 	record.broken = bool(data.get("broken", false))
+	var saved_shelf_stock: Variant = data.get("shelf_stock", {})
+	if saved_shelf_stock is Dictionary:
+		record.shelf_stock = saved_shelf_stock.duplicate(true)
+	var saved_item_ids: Variant = data.get("stocked_item_ids", [])
+	if saved_item_ids is Array and not record.shelf_stock.has("main_shelf"):
+		var item_ids: Array[String] = []
+		for item_id: Variant in saved_item_ids:
+			item_ids.append(str(item_id))
+		record.shelf_stock["main_shelf"] = item_ids
 	return record

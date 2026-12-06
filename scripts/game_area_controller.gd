@@ -1,6 +1,9 @@
 extends Node3D
 
+const DEBUG_MONEY_GRANT: float = 1000.0
+
 @export var buildable_attractions: Array[AttractionData] = []
+@export var shelf_items: Array[ShelfItemData] = []
 @export var guest_scene: PackedScene
 @export var guest_spawn_interval: float = 12.0
 @export var guest_spawn_position: Vector3 = Vector3(-5.0, 0.0, 7.0)
@@ -13,6 +16,7 @@ extends Node3D
 @onready var player: CharacterBody3D = %Player
 
 var build_menu: PanelContainer
+var debug_controls: VBoxContainer
 var hud: CanvasLayer
 var money_label: Label
 var clock_label: Label
@@ -29,11 +33,13 @@ var placement_rotation: float = 0.0
 var selected_attraction_data: AttractionData
 var placed_attractions: Dictionary = {}
 var attraction_data_by_id: Dictionary = {}
+var shelf_item_data_by_id: Dictionary = {}
 var attraction_price_controls: Dictionary = {}
 
 
 func _ready() -> void:
 	_index_buildable_attractions()
+	_index_shelf_items()
 	_create_ui()
 	_create_guest_spawner()
 	_connect_signals()
@@ -49,12 +55,24 @@ func _index_buildable_attractions() -> void:
 			push_error("Buildable attractions require an ID and a scene")
 			continue
 		attraction_data_by_id[data.attraction_id] = data
-		Economy.register_attraction_type(data)
+		if data.attraction_type == AttractionData.AttractionType.RIDE:
+			Economy.register_attraction_type(data)
+
+
+func _index_shelf_items() -> void:
+	for data: ShelfItemData in shelf_items:
+		if data == null or not data.is_valid():
+			continue
+		if shelf_item_data_by_id.has(data.item_id):
+			push_error("Duplicate shelf item ID: " + data.item_id)
+			continue
+		shelf_item_data_by_id[data.item_id] = data
 
 
 func _connect_signals() -> void:
 	Economy.money_changed.connect(_refresh_hud)
 	Economy.attraction_price_changed.connect(_refresh_attraction_price_control)
+	Global.debug_settings_changed.connect(_refresh_debug_controls)
 	GameClock.hour_changed.connect(_refresh_clock)
 	GameClock.day_started.connect(_on_day_started)
 	GameClock.day_ended.connect(_on_day_ended)
@@ -120,7 +138,7 @@ func _create_ui() -> void:
 	var layout := VBoxContainer.new()
 	scroll.add_child(layout)
 	var title := Label.new()
-	title.text = "Build Menu (F or Esc to close)"
+	title.text = "Build & Stock Menu (F or Esc to close)"
 	layout.add_child(title)
 	var price_heading := Label.new()
 	price_heading.text = "Guest prices per play"
@@ -133,29 +151,66 @@ func _create_ui() -> void:
 		for data: AttractionData in buildable_attractions:
 			if data == null or not attraction_data_by_id.has(data.attraction_id):
 				continue
-			var price_row := HBoxContainer.new()
-			var price_label := Label.new()
-			price_label.text = data.display_name
-			price_row.add_child(price_label)
-			var price_control := SpinBox.new()
-			price_control.min_value = 0.0
-			price_control.max_value = 1000.0
-			price_control.step = 0.25
-			price_control.value = Economy.get_attraction_price(
-				data.attraction_id,
-				data.play_price
-			)
-			price_control.value_changed.connect(
-				_on_attraction_price_changed.bind(data.attraction_id)
-			)
-			price_row.add_child(price_control)
-			layout.add_child(price_row)
-			attraction_price_controls[data.attraction_id] = price_control
+			if data.attraction_type == AttractionData.AttractionType.RIDE:
+				var price_row := HBoxContainer.new()
+				var price_label := Label.new()
+				price_label.text = data.display_name
+				price_row.add_child(price_label)
+				var price_control := SpinBox.new()
+				price_control.min_value = 0.0
+				price_control.max_value = 1000.0
+				price_control.step = 0.25
+				price_control.value = Economy.get_attraction_price(
+					data.attraction_id,
+					data.play_price
+				)
+				price_control.value_changed.connect(
+					_on_attraction_price_changed.bind(data.attraction_id)
+				)
+				price_row.add_child(price_control)
+				layout.add_child(price_row)
+				attraction_price_controls[data.attraction_id] = price_control
 
 			var button := Button.new()
 			button.text = "Purchase %s - $%0.2f" % [data.display_name, data.purchase_price]
 			button.pressed.connect(_start_placement.bind(data))
 			layout.add_child(button)
+	var stock_heading := Label.new()
+	stock_heading.text = "Shelf items"
+	layout.add_child(stock_heading)
+	if shelf_item_data_by_id.is_empty():
+		var no_items_label := Label.new()
+		no_items_label.text = "No shelf items available."
+		layout.add_child(no_items_label)
+	else:
+		for item_data: ShelfItemData in shelf_items:
+			if item_data == null or not shelf_item_data_by_id.has(item_data.item_id):
+				continue
+			var item_button := Button.new()
+			item_button.text = (
+				"Buy box of %s (%d) - $%0.2f"
+				% [
+					item_data.display_name,
+					item_data.items_per_box,
+					item_data.box_purchase_price,
+				]
+			)
+			item_button.pressed.connect(_purchase_item_box.bind(item_data))
+			layout.add_child(item_button)
+	debug_controls = VBoxContainer.new()
+	layout.add_child(debug_controls)
+	var debug_heading := Label.new()
+	debug_heading.text = "Debug"
+	debug_controls.add_child(debug_heading)
+	var debug_money_button := Button.new()
+	debug_money_button.text = "Give $1000"
+	debug_money_button.pressed.connect(_grant_debug_money)
+	debug_controls.add_child(debug_money_button)
+	var debug_spawn_guest_button := Button.new()
+	debug_spawn_guest_button.text = "Force Spawn Guest"
+	debug_spawn_guest_button.pressed.connect(_force_spawn_guest)
+	debug_controls.add_child(debug_spawn_guest_button)
+	_refresh_debug_controls()
 	var save_button := Button.new()
 	save_button.text = "Save"
 	save_button.pressed.connect(_save)
@@ -326,6 +381,20 @@ func _confirm_placement() -> void:
 	selected_attraction_data = null
 
 
+func _purchase_item_box(item_data: ShelfItemData) -> void:
+	if not Economy.add_expense(
+		item_data.box_purchase_price,
+		"Purchased box of " + item_data.display_name
+	):
+		player.show_interaction_feedback("Not enough money to buy this box.")
+		return
+	var box := ItemBox.new()
+	box.setup(item_data)
+	add_child(box)
+	box.global_position = player.global_position - player.global_basis.z * 1.0
+	box.global_position.y = 0.02
+
+
 func _cancel_placement() -> void:
 	placement_active = false
 	placement_valid = false
@@ -361,12 +430,32 @@ func _set_ui_state(mouse_visible: bool, movement_locked: bool) -> void:
 func _spawn_guest() -> void:
 	if not GameClock.is_open:
 		return
+	_spawn_guest_instance()
+
+
+func _force_spawn_guest() -> void:
+	_spawn_guest_instance()
+
+
+func _spawn_guest_instance() -> void:
+	if guest_scene == null:
+		push_error("Cannot spawn a guest without a guest scene")
+		return
 	var guest := guest_scene.instantiate() as Guest
 	guest.position = guest_spawn_position
 	guest.wander_bounds = guest_wander_bounds
 	guest.exit_position = to_global(guest_exit_position)
 	guest.wander_transform = global_transform
 	add_child(guest)
+
+
+func _grant_debug_money() -> void:
+	Economy.grant_money(DEBUG_MONEY_GRANT, "Debug grant")
+
+
+func _refresh_debug_controls() -> void:
+	if debug_controls:
+		debug_controls.visible = Global.debug_mode
 
 
 func _on_attraction_price_changed(price: float, attraction_id: String) -> void:
@@ -469,17 +558,44 @@ func _advance_day() -> void:
 
 func _save() -> void:
 	var records: Array[Dictionary] = []
+	for node: Node in get_tree().get_nodes_in_group("attraction"):
+		if not node is Attraction:
+			continue
+		var attraction := node as Attraction
+		var record := placed_attractions.get(attraction.instance_id) as PlacedAttraction
+		if record:
+			record.shelf_stock.clear()
+			_collect_shelf_stock(attraction, record.shelf_stock)
 	for record: PlacedAttraction in placed_attractions.values():
 		records.append(record.to_dict())
-	SaveManager.save_state(records)
+	var item_boxes: Array[Dictionary] = []
+	for node: Node in get_tree().get_nodes_in_group("item_box"):
+		if node is ItemBox:
+			item_boxes.append((node as ItemBox).to_dict())
+	SaveManager.save_state(records, item_boxes)
+
+
+func _collect_shelf_stock(node: Node, shelf_stock: Dictionary) -> void:
+	if node is ItemShelf:
+		var item_shelf := node as ItemShelf
+		shelf_stock[item_shelf.shelf_id] = item_shelf.get_stocked_item_ids()
+	for child: Node in node.get_children():
+		_collect_shelf_stock(child, shelf_stock)
 
 
 func _load_save() -> void:
+	for node: Node in get_tree().get_nodes_in_group("item_shelf"):
+		if node is ItemShelf and (node as ItemShelf).stocking_in_progress:
+			player.show_interaction_feedback("Wait for shelf stocking to finish before loading.")
+			return
 	var state: Dictionary = SaveManager.load_state()
 	if state.is_empty():
 		return
 	for old in get_tree().get_nodes_in_group("attraction"):
 		old.queue_free()
+	player.clear_carried_item_box()
+	for old_box in get_tree().get_nodes_in_group("item_box"):
+		old_box.queue_free()
 	placed_attractions.clear()
 	var records: Array = state.get("placed_attractions", [])
 	for raw_record in records:
@@ -494,4 +610,52 @@ func _load_save() -> void:
 		attraction.instance_id = record.instance_id
 		attraction.transform = record.transform
 		add_child(attraction)
+		_restore_shelf_stock(attraction, record.shelf_stock)
 		placed_attractions[record.instance_id] = record
+	_restore_item_boxes(state.get("item_boxes", []))
+
+
+func _restore_shelf_stock(node: Node, shelf_stock: Dictionary) -> void:
+	if node is ItemShelf:
+		var item_shelf := node as ItemShelf
+		var raw_ids: Variant = shelf_stock.get(item_shelf.shelf_id, [])
+		if raw_ids is Array:
+			var item_ids: Array[String] = []
+			for raw_id: Variant in raw_ids:
+				item_ids.append(str(raw_id))
+			item_shelf.restore_stock(item_ids, shelf_item_data_by_id)
+	for child: Node in node.get_children():
+		_restore_shelf_stock(child, shelf_stock)
+
+
+func _restore_item_boxes(raw_boxes: Variant) -> void:
+	if not raw_boxes is Array:
+		push_warning("Save data contains an invalid item box list")
+		return
+	for raw_box: Variant in raw_boxes:
+		if not raw_box is Dictionary:
+			continue
+		var item_data := shelf_item_data_by_id.get(str(raw_box.get("item_id", ""))) as ShelfItemData
+		if item_data == null:
+			push_warning("Save data references an unknown shelf item")
+			continue
+		var item_count := clampi(
+			int(raw_box.get("remaining_item_count", item_data.items_per_box)),
+			0,
+			item_data.items_per_box
+		)
+		if item_count == 0:
+			continue
+		var box := ItemBox.new()
+		box.setup(item_data, item_count)
+		add_child(box)
+		var raw_position: Variant = raw_box.get("position", [0.0, 0.02, 0.0])
+		if raw_position is Array and raw_position.size() >= 3:
+			box.global_position = Vector3(
+				float(raw_position[0]),
+				float(raw_position[1]),
+				float(raw_position[2])
+			)
+		box.global_rotation.y = float(raw_box.get("rotation_y", 0.0))
+		if bool(raw_box.get("held", false)) and not player.pick_up_item_box(box):
+			push_warning("Could not restore a saved held item box; left it on the ground")

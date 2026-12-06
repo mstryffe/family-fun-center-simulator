@@ -5,6 +5,13 @@ func _ready() -> void:
 	assert(Economy.money == 2400.0)
 	Economy.add_income(25.0, "Test income")
 	assert(Economy.money == 2425.0)
+	var economy_before_debug_grant: Dictionary = Economy.to_dict()
+	var money_before_debug_grant: float = Economy.money
+	var income_before_debug_grant: float = Economy.income_today
+	assert(Economy.grant_money(1000.0, "Test debug grant"))
+	assert(Economy.money == money_before_debug_grant + 1000.0)
+	assert(Economy.income_today == income_before_debug_grant)
+	Economy.from_dict(economy_before_debug_grant)
 
 	var original_hour: float = GameClock.hour
 	GameClock.from_dict({"day": 3, "hour": 12.0, "is_open": true})
@@ -191,6 +198,141 @@ func _ready() -> void:
 	guest._update_needs(1.0)
 	assert(guest.patience < patience_before_trash)
 	nearby_trash.queue_free()
+
+	var candy_data := load("res://data/candy_bar.tres") as FoodItemData
+	assert(candy_data.is_valid())
+	assert(candy_data.item_type == ShelfItemData.ItemType.FOOD)
+	assert(candy_data.item_id == "candy_bar")
+	assert(candy_data.retail_price == 5.0)
+	assert(candy_data.eat_duration_seconds == 10.0)
+	assert(candy_data.hunger_satiation == 40.0)
+	assert(candy_data.items_per_box == 16)
+	assert(candy_data.box_purchase_price == 40.0)
+	assert(typeof(candy_data.visual_size) == TYPE_VECTOR3)
+	var configured_room := (load("res://scenes/test_room.tscn") as PackedScene).instantiate()
+	var configured_shelf_items: Array = configured_room.get("shelf_items")
+	assert(configured_shelf_items.size() == 1)
+	assert(configured_shelf_items[0] == candy_data)
+	configured_room.free()
+
+	var snack_bar_scene := load("res://scenes/world/snack_bar.tscn") as PackedScene
+	var snack_bar := snack_bar_scene.instantiate() as SnackBar
+	snack_bar.data = load("res://data/snack_bar.tres") as AttractionData
+	add_child(snack_bar)
+	assert(snack_bar.data.attraction_type == AttractionData.AttractionType.SNACK_BAR)
+	assert(snack_bar.is_in_group("attraction"))
+	var item_box := ItemBox.new()
+	item_box.setup(candy_data)
+	item_box.position = Vector3(1.0, 0.02, 0.0)
+	add_child(item_box)
+	assert(item_box.get_item_count() == 16)
+	assert(item_box.items[0].position != item_box.items[1].position)
+	assert(player.pick_up_item_box(item_box))
+	assert(item_box.is_held)
+	assert(not player.pick_up_trash())
+	var held_box_state := item_box.to_dict()
+	assert(bool(held_box_state.get("held", false)))
+	assert(int(held_box_state.get("remaining_item_count", 0)) == 16)
+	await player._stock_carried_item_box(snack_bar.item_shelf)
+	assert(snack_bar.item_shelf.stocked_items.size() == 16)
+	assert(player.carried_item_box == null)
+	assert(snack_bar.item_shelf.get_stocked_item_ids().size() == 16)
+	for stocked_item: ShelfItemVisual in snack_bar.item_shelf.stocked_items:
+		assert(stocked_item.rotation_degrees == snack_bar.item_shelf.stocked_item_rotation_degrees)
+
+	var prize_data := ShelfItemData.new()
+	prize_data.item_id = "plush_prize_test"
+	prize_data.display_name = "Plush Prize"
+	prize_data.item_type = ShelfItemData.ItemType.PRIZE
+	prize_data.visual_size = Vector3(0.1, 0.1, 0.1)
+	prize_data.box_footprint = Vector2(0.12, 0.12)
+	prize_data.shelf_footprint = Vector2(0.12, 0.12)
+	prize_data.items_per_box = 1
+	var prize_box := ItemBox.new()
+	prize_box.setup(prize_data)
+	add_child(prize_box)
+	assert(snack_bar.item_shelf.accepts_item(candy_data))
+	assert(not snack_bar.item_shelf.accepts_item(prize_data))
+	assert(await snack_bar.item_shelf.stock_from_box(prize_box) == 0)
+	assert(prize_box.get_item_count() == 1)
+
+	var prize_shelf := ItemShelf.new()
+	prize_shelf.shelf_id = "prize_shelf_test"
+	prize_shelf.accepted_item_types.append(ShelfItemData.ItemType.PRIZE)
+	add_child(prize_shelf)
+	var accepted_prize_box := ItemBox.new()
+	accepted_prize_box.setup(prize_data)
+	add_child(accepted_prize_box)
+	assert(await prize_shelf.stock_from_box(accepted_prize_box) == 1)
+	assert(prize_shelf.get_stocked_item_ids() == ["plush_prize_test"])
+	var restored_prize_shelf := ItemShelf.new()
+	restored_prize_shelf.accepted_item_types.append(ShelfItemData.ItemType.PRIZE)
+	add_child(restored_prize_shelf)
+	restored_prize_shelf.restore_stock(
+		["plush_prize_test"],
+		{"plush_prize_test": prize_data}
+	)
+	assert(restored_prize_shelf.stocked_items.size() == 1)
+	assert(restored_prize_shelf.stocked_items[0].data.item_type == ShelfItemData.ItemType.PRIZE)
+	prize_box.queue_free()
+	accepted_prize_box.queue_free()
+	prize_shelf.queue_free()
+	restored_prize_shelf.queue_free()
+
+	var food_guest := guest_scene.instantiate() as Guest
+	add_child(food_guest)
+	food_guest.budget = 10.0
+	food_guest.hunger = 80.0
+	var food_guest_hunger_before := food_guest.hunger
+	var food_guest_budget_before := food_guest.budget
+	var food_income_before := Economy.income_today
+	candy_data.eat_duration_seconds = 0.01
+	arcade.state = Attraction.State.BROKEN
+	assert(food_guest._score_attraction(snack_bar) > 0.0)
+	food_guest.state = Guest.State.CHOOSE_ACTIVITY
+	food_guest._choose_activity()
+	assert(food_guest.target_attraction == snack_bar)
+	assert(food_guest.state == Guest.State.WALKING)
+	food_guest.global_position = snack_bar.get_guest_position()
+	food_guest._walk_to_destination()
+	assert(food_guest.state == Guest.State.EATING)
+	assert(food_guest.budget == food_guest_budget_before - candy_data.retail_price)
+	assert(Economy.income_today == food_income_before + candy_data.retail_price)
+	await get_tree().create_timer(0.02).timeout
+	assert(food_guest.hunger < food_guest_hunger_before - 39.0)
+	candy_data.eat_duration_seconds = 10.0
+	arcade.state = Attraction.State.IDLE
+	assert(snack_bar.item_shelf.stocked_items.size() == 15)
+	food_guest.queue_free()
+
+	var snack_record := PlacedAttraction.new()
+	snack_record.instance_id = snack_bar.instance_id
+	snack_record.attraction_id = "snack_bar"
+	snack_record.shelf_stock["main_shelf"] = snack_bar.item_shelf.get_stocked_item_ids()
+	var restored_snack_record := PlacedAttraction.from_dict(snack_record.to_dict())
+	assert((restored_snack_record.shelf_stock["main_shelf"] as Array).size() == 15)
+	var migrated_save := SaveManager._migrate_state(
+		{"version": 1, "placed_attractions": []}
+	)
+	assert(int(migrated_save.get("version", 0)) == SaveManager.SAVE_VERSION)
+	assert(migrated_save.get("item_boxes", []) == [])
+	var migrated_v2_save := SaveManager._migrate_state(
+		{
+			"version": 2,
+			"placed_attractions": [
+				{"stocked_food_item_ids": ["candy_bar"]},
+			],
+			"food_boxes": [
+				{"food_item_id": "candy_bar", "remaining_item_count": 3},
+			],
+		}
+	)
+	assert(
+		migrated_v2_save["placed_attractions"][0]["shelf_stock"]["main_shelf"]
+		== ["candy_bar"]
+	)
+	assert(migrated_v2_save["item_boxes"][0]["item_id"] == "candy_bar")
+	assert(not migrated_v2_save.has("food_boxes"))
 
 	print("Vertical slice smoke test passed")
 	get_tree().quit(0)

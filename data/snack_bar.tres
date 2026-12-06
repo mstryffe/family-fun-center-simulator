@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="AttractionData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://resources/attraction_data.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/world/snack_bar.tscn" id="2"]
+
+[resource]
+script = ExtResource("1")
+attraction_id = "snack_bar"
+display_name = "Snack Bar"
+attraction_type = 1
+purchase_price = 300.0
+play_price = 0.0
+appeal = 0.0
+fun_gain = 0.0
+capacity = 1
+duration_seconds = 1.0
+footprint_size = Vector3(1.4, 1.0, 0.8)
+reliability = 1.0
+breakdown_chance_per_game_hour = 0.0
+upkeep_per_day = 0.0
+scene = ExtResource("2")

@@ -3,7 +3,16 @@ extends CharacterBody3D
 
 signal guest_completed
 
-enum State { ARRIVING, CHOOSE_ACTIVITY, WALKING, WAITING, PLAYING, WANDERING, LEAVING }
+enum State {
+	ARRIVING,
+	CHOOSE_ACTIVITY,
+	WALKING,
+	WAITING,
+	PLAYING,
+	EATING,
+	WANDERING,
+	LEAVING,
+}
 
 const DEBUG_NEEDS_REFRESH_SECONDS: float = 0.25
 
@@ -24,7 +33,6 @@ var hunger: float = 0.0
 var patience: float = 0.0
 var visit_time_remaining: float = 0.0
 var wander_wait_remaining: float = 0.0
-var walking_to_attraction: bool = false
 var satisfaction_recorded: bool = false
 var debug_needs_refresh_remaining: float = 0.0
 var trash_drop_remaining: float = 0.0
@@ -112,6 +120,7 @@ func _physics_process(delta: float) -> void:
 		visit_time_remaining -= delta
 		if (
 			state != State.PLAYING
+			and state != State.EATING
 			and (hunger >= 100.0 or patience <= 0.0 or visit_time_remaining <= 0.0)
 		):
 			_begin_leaving()
@@ -224,20 +233,47 @@ func _choose_activity() -> void:
 		choice -= scores[index]
 		if choice <= 0.0:
 			target_attraction = candidates[index]
-			target_attraction.enqueue_guest(self)
-			walking_to_attraction = true
-			_update_queue_destination()
+			if (
+				target_attraction.data.attraction_type
+				== AttractionData.AttractionType.SNACK_BAR
+			):
+				var snack_bar := _get_snack_bar(target_attraction)
+				if snack_bar == null:
+					_start_wandering()
+					return
+				destination = snack_bar.get_guest_position()
+			else:
+				target_attraction.enqueue_guest(self)
+				_update_queue_destination()
 			state = State.WALKING
 			return
 
 	_start_wandering()
 
 
+func _score_snack_bar(snack_bar: SnackBar) -> float:
+	var food_data := snack_bar.get_food_offer_for_guest(self)
+	if food_data == null or hunger <= 0.0:
+		return 0.0
+	var hunger_need := hunger / 100.0
+	var hunger_served := minf(food_data.hunger_satiation / maxf(hunger, 0.01), 1.0)
+	var affordability := 1.0 / (
+		1.0 + food_data.retail_price / maxf(budget, 0.01)
+	)
+	var distance := global_position.distance_to(snack_bar.global_position)
+	var distance_score := 1.0 / (1.0 + distance / 5.0)
+	return hunger_need * hunger_served * affordability * distance_score
+
+
 func _score_attraction(attraction: Attraction) -> float:
 	var data := attraction.data
+	if data == null:
+		return 0.0
+	if data.attraction_type == AttractionData.AttractionType.SNACK_BAR:
+		var snack_bar := _get_snack_bar(attraction)
+		return _score_snack_bar(snack_bar) if snack_bar != null else 0.0
 	if (
-		data == null
-		or attraction.state == Attraction.State.BROKEN
+		attraction.state == Attraction.State.BROKEN
 		or attraction.state == Attraction.State.REPAIRING
 	):
 		return 0.0
@@ -274,18 +310,51 @@ func _update_queue_destination() -> void:
 	destination.y = global_position.y
 
 
+func _get_snack_bar(attraction: Attraction) -> SnackBar:
+	var snack_bar := attraction as SnackBar
+	if snack_bar == null:
+		push_error(
+			"Attraction '%s' is typed as a snack bar but does not use a SnackBar scene"
+			% attraction.data.display_name
+		)
+	return snack_bar
+
+
 func _walk_to_destination() -> void:
-	if walking_to_attraction:
+	if target_attraction != null:
 		if not is_instance_valid(target_attraction):
 			_start_wandering()
 			return
-		_update_queue_destination()
+		if (
+			target_attraction.data.attraction_type
+			== AttractionData.AttractionType.SNACK_BAR
+		):
+			var snack_bar := _get_snack_bar(target_attraction)
+			if snack_bar == null:
+				_start_wandering()
+				return
+			destination = snack_bar.get_guest_position()
+		else:
+			_update_queue_destination()
 
 	var direction := destination - global_position
 	direction.y = 0.0
 	if direction.length() <= 0.45:
 		velocity = Vector3.ZERO
-		if walking_to_attraction:
+		if (
+			is_instance_valid(target_attraction)
+			and target_attraction.data.attraction_type == AttractionData.AttractionType.SNACK_BAR
+		):
+			var snack_bar := _get_snack_bar(target_attraction)
+			if snack_bar == null:
+				_start_wandering()
+				return
+			var food_data := snack_bar.sell_food_to_guest(self)
+			if food_data == null:
+				_start_wandering()
+			else:
+				_eat_food(food_data)
+		elif is_instance_valid(target_attraction):
 			state = State.WAITING
 			_try_start_attraction()
 		else:
@@ -322,10 +391,27 @@ func _try_start_attraction() -> void:
 
 func _use_attraction() -> void:
 	state = State.PLAYING
-	walking_to_attraction = false
 	var fun_gained: float = await target_attraction.play_as_guest()
 	fun = minf(fun + fun_gained, 100.0)
 	target_attraction = null
+	if hunger >= 100.0 or patience <= 0.0 or visit_time_remaining <= 0.0:
+		_begin_leaving()
+	else:
+		_start_wandering()
+
+
+func _eat_food(food_data: FoodItemData) -> void:
+	state = State.EATING
+	target_attraction = null
+	var food_visual := ShelfItemVisual.new()
+	food_visual.configure(food_data)
+	food_visual.position = Vector3(0.28, 1.0, 0.24)
+	add_child(food_visual)
+	await get_tree().create_timer(food_data.eat_duration_seconds).timeout
+	if not is_instance_valid(self):
+		return
+	hunger = maxf(hunger - food_data.hunger_satiation, 0.0)
+	food_visual.queue_free()
 	if hunger >= 100.0 or patience <= 0.0 or visit_time_remaining <= 0.0:
 		_begin_leaving()
 	else:
@@ -344,7 +430,6 @@ func _start_wandering() -> void:
 	)
 	destination = wander_transform * local_destination
 	destination.y = global_position.y
-	walking_to_attraction = false
 	state = State.WALKING
 
 
@@ -358,7 +443,6 @@ func _begin_leaving() -> void:
 	if is_instance_valid(target_attraction):
 		target_attraction.remove_guest_from_queue(self)
 	target_attraction = null
-	walking_to_attraction = false
 	state = State.LEAVING
 
 

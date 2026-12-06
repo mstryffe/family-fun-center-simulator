@@ -1,9 +1,13 @@
 class_name AttractionData
 extends Resource
 
+enum AttractionType { RIDE, SNACK_BAR }
+
 ## Data entry for a placable attraction.
 @export var attraction_id: String = ""
 @export var display_name: String = "Arcade Machine"
+## Determines how guests use this attraction.
+@export var attraction_type: AttractionType = AttractionType.RIDE
 @export var purchase_price: float = 500.0
 @export var play_price: float = 2.0
 @export_range(0.0, 1.0, 0.01) var appeal: float = 0.75

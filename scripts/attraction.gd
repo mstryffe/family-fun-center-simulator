@@ -27,17 +27,18 @@ func _ready() -> void:
 	super._ready()
 	if instance_id.is_empty():
 		instance_id = "%s_%d" % [data.attraction_id if data else "attraction", get_instance_id()]
-	if is_placement_preview:
+	if is_placement_preview or data == null:
+		return
+	add_to_group("attraction")
+	if data.attraction_type != AttractionData.AttractionType.RIDE:
 		return
 
-	add_to_group("attraction")
-	if data:
-		Economy.register_attraction_instance(instance_id, data.display_name)
-		_create_broken_visuals()
-		_create_broken_proximity_area()
-		_create_breakdown_timer()
-		_refresh_interaction_prompt()
-		Economy.attraction_price_changed.connect(_refresh_interaction_prompt)
+	Economy.register_attraction_instance(instance_id, data.display_name)
+	_create_broken_visuals()
+	_create_broken_proximity_area()
+	_create_breakdown_timer()
+	_refresh_interaction_prompt()
+	Economy.attraction_price_changed.connect(_refresh_interaction_prompt)
 
 
 func _exit_tree() -> void:

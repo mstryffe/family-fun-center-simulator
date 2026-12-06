@@ -21,6 +21,8 @@ var ui_movement_locked: bool = false
 var repair_movement_locked: bool = false
 var carried_trash: bool = false
 var carried_trash_visual: MeshInstance3D
+var carried_item_box: ItemBox
+var stocking_item_box: bool = false
 
 
 func _ready() -> void:
@@ -126,6 +128,11 @@ func _interact_with_target() -> void:
 		return
 
 	var target := current_interactable
+	var item_shelf := _find_item_shelf(target)
+	if carried_item_box != null and item_shelf != null:
+		await _stock_carried_item_box(item_shelf)
+		interaction_completed.emit(target)
+		return
 	var attraction := target as Attraction
 	var is_repairing := attraction != null and attraction.state == Attraction.State.BROKEN
 	if is_repairing:
@@ -133,12 +140,70 @@ func _interact_with_target() -> void:
 
 	target.interact()
 	interaction_completed.emit(target)
-	interaction_feedback.text = "Interacted with " + target.get_interaction_prompt()
-	interaction_feedback.visible = true
+	if not target is ItemBox:
+		show_interaction_feedback("Interacted with " + target.get_interaction_prompt())
 
 	if is_repairing:
 		await attraction.repaired
 		repair_movement_locked = false
+
+
+func _find_item_shelf(node: Node) -> ItemShelf:
+	if node is ItemShelf:
+		return node as ItemShelf
+	for child: Node in node.get_children():
+		var item_shelf := _find_item_shelf(child)
+		if item_shelf != null:
+			return item_shelf
+	return null
+
+
+func pick_up_item_box(box: ItemBox) -> bool:
+	if carried_item_box != null or carried_trash or not is_instance_valid(box):
+		return false
+	var camera := get_node_or_null("Head/Camera3D") as Camera3D
+	if camera == null:
+		push_error("Player requires a Camera3D to carry an item box")
+		return false
+	carried_item_box = box
+	box.reparent(camera, true)
+	box.position = Vector3(0.42, -0.38, -0.82)
+	box.rotation_degrees = Vector3(18.0, 0.0, 12.0)
+	box.set_held(true)
+	show_interaction_feedback("Picked up box of " + box.data.display_name)
+	return true
+
+
+func clear_carried_item_box() -> void:
+	if is_instance_valid(carried_item_box):
+		carried_item_box.set_held(false)
+		carried_item_box.queue_free()
+	carried_item_box = null
+
+
+func _stock_carried_item_box(item_shelf: ItemShelf) -> void:
+	if stocking_item_box or not is_instance_valid(carried_item_box):
+		return
+	stocking_item_box = true
+	var box := carried_item_box
+	var stocked_count := await item_shelf.stock_from_box(box)
+	if not is_instance_valid(box) or not is_instance_valid(item_shelf):
+		stocking_item_box = false
+		return
+	if stocked_count <= 0:
+		show_interaction_feedback("The shelf is full or does not accept this item type.")
+	elif box.get_item_count() == 0:
+		carried_item_box = null
+		box.queue_free()
+		show_interaction_feedback("Stocked %d %s items." % [stocked_count, box.data.display_name])
+	else:
+		show_interaction_feedback("Stocked %d %s items." % [stocked_count, box.data.display_name])
+	stocking_item_box = false
+
+
+func show_interaction_feedback(message: String) -> void:
+	interaction_feedback.text = message
+	interaction_feedback.visible = true
 
 
 func _drop_carried_trash() -> void:
@@ -156,7 +221,7 @@ func _drop_carried_trash() -> void:
 
 
 func pick_up_trash() -> bool:
-	if carried_trash:
+	if carried_trash or carried_item_box != null:
 		return false
 	carried_trash = true
 	_refresh_carry_status()

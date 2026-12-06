@@ -62,7 +62,8 @@ Autoloads must **not** hold references to specific scene nodes.
 Define content as custom `Resource` classes and instance them as `.tres` files:
 
 - `AttractionData` (name, price per play, capacity, duration, footprint size, reliability, upkeep, mesh/scene, unlock cost, appeal by age group)
-- `FoodItemData` (name, cost, sell price, prep time, satisfaction effect)
+- `ShelfItemData` (stable ID, item type, price, visual dimensions, shelf/box footprint, box quantity); specialize as `FoodItemData` for eating time and hunger satiation
+- Shelves declare accepted item types so food, prizes, and future shelf goods can share stocking logic without mixing categories
 - `StaffRoleData` (name, wage, skills, tasks it can perform)
 - `GuestTypeData` (age group, budget range, preferences, patience, group size)
 - `UpgradeData` (cost, prerequisites, effects)

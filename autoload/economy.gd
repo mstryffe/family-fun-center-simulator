@@ -25,6 +25,16 @@ func add_income(amount: float, description: String) -> void:
 	transaction_recorded.emit(description, amount)
 
 
+func grant_money(amount: float, description: String) -> bool:
+	if not is_finite(amount) or amount <= 0.0:
+		push_error("Money grants require a positive finite amount")
+		return false
+	money += amount
+	money_changed.emit(money)
+	transaction_recorded.emit(description, amount)
+	return true
+
+
 func add_expense(amount: float, description: String) -> bool:
 	if money < amount:
 		return false
