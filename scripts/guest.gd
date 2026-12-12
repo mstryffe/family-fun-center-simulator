@@ -42,6 +42,8 @@ var broken_attraction_exposure_seconds: float = 0.0
 var carried_item: ShelfItemData
 var carried_item_source: SnackBar
 var carried_item_visual: ShelfItemVisual
+var navigation_agent: NavigationAgent3D
+var move_requested_this_frame: bool = false
 
 const TRASH_SCENE: PackedScene = preload("res://scenes/world/trash.tscn")
 const TRASH_DROP_DISTANCE: float = 2.25
@@ -49,6 +51,11 @@ const TRASH_DROP_CHANCE: float = 0.1
 const TRASH_PATIENCE_DECAY_PER_SECOND: float = 6.0
 ## Extra walking distance (meters) a guest will accept to avoid one person in a register line.
 const REGISTER_QUEUE_COST_PER_GUEST: float = 3.0
+## Personal space used to steer around other guests.
+const AVOIDANCE_RADIUS: float = 0.3
+## Only repath when the destination moves farther than this (queue spots shift).
+const REPATH_TARGET_DISTANCE: float = 0.2
+const WANDER_PICK_ATTEMPTS: int = 8
 
 
 func _ready() -> void:
@@ -84,6 +91,19 @@ func _ready() -> void:
 	collision.position.y = 0.8
 	add_child(collision)
 
+	navigation_agent = NavigationAgent3D.new()
+	navigation_agent.name = "NavigationAgent3D"
+	navigation_agent.path_desired_distance = 0.35
+	navigation_agent.target_desired_distance = 0.4
+	navigation_agent.height = 1.6
+	navigation_agent.radius = AVOIDANCE_RADIUS
+	navigation_agent.neighbor_distance = 3.0
+	navigation_agent.time_horizon_agents = 0.75
+	navigation_agent.max_speed = guest_type.walk_speed
+	navigation_agent.avoidance_enabled = true
+	navigation_agent.velocity_computed.connect(_on_navigation_velocity_computed)
+	add_child(navigation_agent)
+
 	queue_number_label = Label3D.new()
 	queue_number_label.name = "QueueNumber"
 	queue_number_label.position = Vector3(0.0, 2.0, 0.0)
@@ -114,6 +134,13 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	move_requested_this_frame = false
+	_run_state(delta)
+	if not move_requested_this_frame:
+		_stop_moving()
+
+
+func _run_state(delta: float) -> void:
 	if Global.debug_mode:
 		debug_needs_refresh_remaining += delta
 		if debug_needs_refresh_remaining >= DEBUG_NEEDS_REFRESH_SECONDS:
@@ -138,6 +165,8 @@ func _physics_process(delta: float) -> void:
 			_walk_to_destination()
 		State.WAITING:
 			_wait_for_attraction(delta)
+		State.EATING:
+			_walk_while_eating()
 		State.WANDERING:
 			_wait_and_choose_next_activity(delta)
 		State.LEAVING:
@@ -208,9 +237,21 @@ func _refresh_debug_needs_visibility() -> void:
 
 func _refresh_debug_needs_text() -> void:
 	if debug_needs_label:
+		var target_name := (
+			target_attraction.data.display_name
+			if is_instance_valid(target_attraction) and target_attraction.data
+			else "none"
+		)
 		debug_needs_label.text = (
-			"Fun: %d%%\nHunger: %d%%\nPatience: %d%%"
-			% [roundi(fun), roundi(hunger), roundi(patience)]
+			"Fun: %d%%\nHunger: %d%%\nPatience: %d%%\n%s -> %s\nHolding: %s"
+			% [
+				roundi(fun),
+				roundi(hunger),
+				roundi(patience),
+				State.keys()[state],
+				target_name,
+				carried_item.display_name if carried_item else "nothing",
+			]
 		)
 
 
@@ -348,7 +389,6 @@ func _walk_to_destination() -> void:
 	var direction := destination - global_position
 	direction.y = 0.0
 	if direction.length() <= 0.45:
-		velocity = Vector3.ZERO
 		if (
 			is_instance_valid(target_attraction)
 			and target_attraction.data.attraction_type == AttractionData.AttractionType.SNACK_BAR
@@ -365,7 +405,7 @@ func _walk_to_destination() -> void:
 			state = State.WANDERING
 			wander_wait_remaining = randf_range(1.0, 3.0)
 		return
-	_move_in_direction(direction)
+	_navigate_to(destination)
 
 
 func _wait_for_attraction(delta: float) -> void:
@@ -500,6 +540,8 @@ func _clear_carried_item() -> void:
 func _eat_food(food_data: FoodItemData) -> void:
 	state = State.EATING
 	target_attraction = null
+	# Stroll away while eating so the guest frees up the register or counter spot.
+	_pick_wander_destination()
 	var food_visual := ShelfItemVisual.new()
 	food_visual.configure(food_data)
 	food_visual.position = Vector3(0.28, 1.0, 0.24)
@@ -521,14 +563,38 @@ func _start_wandering() -> void:
 		target_attraction.remove_guest_from_queue(self)
 	target_attraction = null
 	set_queue_number(0)
-	var local_destination := Vector3(
-		randf_range(-wander_bounds.x, wander_bounds.x),
-		0.0,
-		randf_range(-wander_bounds.y, wander_bounds.y)
-	)
-	destination = wander_transform * local_destination
-	destination.y = global_position.y
+	_pick_wander_destination()
 	state = State.WALKING
+
+
+func _pick_wander_destination() -> void:
+	var map := get_world_3d().navigation_map
+	var map_ready := NavigationServer3D.map_get_iteration_id(map) > 0
+	for _attempt: int in range(WANDER_PICK_ATTEMPTS):
+		var local_destination := Vector3(
+			randf_range(-wander_bounds.x, wander_bounds.x),
+			0.0,
+			randf_range(-wander_bounds.y, wander_bounds.y)
+		)
+		destination = wander_transform * local_destination
+		destination.y = global_position.y
+		if not map_ready:
+			return
+		# Snap to walkable floor so guests never wander into an attraction.
+		# Reject points that land on top of an attraction instead of the floor.
+		var snapped_point := NavigationServer3D.map_get_closest_point(map, destination)
+		if absf(snapped_point.y - global_position.y) < 0.3:
+			destination = Vector3(snapped_point.x, global_position.y, snapped_point.z)
+			return
+
+
+## Walk toward the current wander destination while eating, then stand and finish.
+func _walk_while_eating() -> void:
+	var direction := destination - global_position
+	direction.y = 0.0
+	if direction.length() <= 0.45:
+		return
+	_navigate_to(destination)
 
 
 func _wait_and_choose_next_activity(delta: float) -> void:
@@ -553,7 +619,7 @@ func _walk_to_exit() -> void:
 		guest_completed.emit()
 		queue_free()
 		return
-	_move_in_direction(direction)
+	_navigate_to(exit_position)
 
 
 func _record_satisfaction() -> void:
@@ -590,8 +656,42 @@ func leave_broken_attraction_range(attraction: Attraction) -> void:
 	nearby_broken_attractions.erase(attraction.instance_id)
 
 
-func _move_in_direction(direction: Vector3) -> void:
-	var flat_direction := direction.normalized()
-	velocity = flat_direction * guest_type.walk_speed
-	rotation.y = atan2(flat_direction.x, flat_direction.z)
+## Follow the navmesh path toward target. Avoidance adjusts the final velocity.
+func _navigate_to(target: Vector3) -> void:
+	move_requested_this_frame = true
+	var flat_target := Vector3(target.x, global_position.y, target.z)
+	if (
+		navigation_agent.target_position.distance_squared_to(flat_target)
+		> REPATH_TARGET_DISTANCE * REPATH_TARGET_DISTANCE
+	):
+		navigation_agent.target_position = flat_target
+	var next_position := navigation_agent.get_next_path_position()
+	# Once the path ends (or no navmesh exists yet), head straight for the target.
+	# This also covers targets just off the navmesh, such as the exit.
+	if navigation_agent.is_navigation_finished():
+		next_position = flat_target
+	var direction := next_position - global_position
+	direction.y = 0.0
+	if direction.length_squared() < 0.0001:
+		direction = flat_target - global_position
+		direction.y = 0.0
+	if direction.length_squared() < 0.0001:
+		move_requested_this_frame = false
+		return
+	navigation_agent.velocity = direction.normalized() * guest_type.walk_speed
+
+
+func _on_navigation_velocity_computed(safe_velocity: Vector3) -> void:
+	if not move_requested_this_frame:
+		return
+	velocity = Vector3(safe_velocity.x, 0.0, safe_velocity.z)
+	if velocity.length_squared() > 0.0001:
+		rotation.y = atan2(velocity.x, velocity.z)
 	move_and_slide()
+
+
+## Standing guests report zero velocity so others treat them as still obstacles.
+func _stop_moving() -> void:
+	velocity = Vector3.ZERO
+	if navigation_agent and navigation_agent.velocity != Vector3.ZERO:
+		navigation_agent.velocity = Vector3.ZERO

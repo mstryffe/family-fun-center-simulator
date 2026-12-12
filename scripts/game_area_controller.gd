@@ -1,6 +1,15 @@
 extends Node3D
 
 const DEBUG_MONEY_GRANT: float = 1000.0
+## Navmesh voxel size. The navigation map uses the same values so they line up.
+const NAV_CELL_SIZE: float = 0.1
+const NAV_CELL_HEIGHT: float = 0.1
+## Clearance kept between the navmesh edge and obstacles. Slightly wider than a guest.
+const NAV_AGENT_RADIUS: float = 0.35
+const NAV_AGENT_HEIGHT: float = 1.6
+const NAV_AGENT_MAX_CLIMB: float = 0.2
+## Frames to wait before rebaking so freed nodes leave the tree first.
+const NAV_REBAKE_DELAY_FRAMES: int = 2
 
 @export var buildable_attractions: Array[AttractionData] = []
 @export var shelf_items: Array[ShelfItemData] = []
@@ -35,6 +44,9 @@ var placed_attractions: Dictionary = {}
 var attraction_data_by_id: Dictionary = {}
 var shelf_item_data_by_id: Dictionary = {}
 var attraction_price_controls: Dictionary = {}
+var navigation_region: NavigationRegion3D
+var navigation_bake_in_progress: bool = false
+var navigation_rebake_frames: int = 0
 
 
 func _ready() -> void:
@@ -43,6 +55,7 @@ func _ready() -> void:
 	_create_ui()
 	_create_guest_spawner()
 	_connect_signals()
+	_create_navigation()
 	_load_save()
 	_register_current_attractions()
 
@@ -103,6 +116,56 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if placement_active:
 		_update_ghost()
+	if navigation_rebake_frames > 0 and not navigation_bake_in_progress:
+		navigation_rebake_frames -= 1
+		if navigation_rebake_frames == 0:
+			_bake_navigation()
+
+
+func _create_navigation() -> void:
+	var map := get_world_3d().navigation_map
+	NavigationServer3D.map_set_cell_size(map, NAV_CELL_SIZE)
+	NavigationServer3D.map_set_cell_height(map, NAV_CELL_HEIGHT)
+	navigation_region = NavigationRegion3D.new()
+	navigation_region.name = "GuestNavigation"
+	add_child(navigation_region)
+	_request_navigation_rebake()
+
+
+## Rebake the guest navmesh soon. Call after attractions are added, moved, or removed.
+func _request_navigation_rebake() -> void:
+	navigation_rebake_frames = NAV_REBAKE_DELAY_FRAMES
+
+
+func _bake_navigation() -> void:
+	var navigation_mesh := NavigationMesh.new()
+	navigation_mesh.cell_size = NAV_CELL_SIZE
+	navigation_mesh.cell_height = NAV_CELL_HEIGHT
+	navigation_mesh.agent_radius = NAV_AGENT_RADIUS
+	navigation_mesh.agent_height = NAV_AGENT_HEIGHT
+	navigation_mesh.agent_max_climb = NAV_AGENT_MAX_CLIMB
+	# Static bodies (floor, attractions, trash cans) shape the walkable area.
+	# Guests and the player are CharacterBody3D, so they are not baked in.
+	# The placement ghost has collision_layer 0, so it is skipped too.
+	navigation_mesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	var source_geometry := NavigationMeshSourceGeometryData3D.new()
+	NavigationServer3D.parse_source_geometry_data(navigation_mesh, source_geometry, self)
+	navigation_bake_in_progress = true
+	NavigationServer3D.bake_from_source_geometry_data_async(
+		navigation_mesh,
+		source_geometry,
+		_on_navigation_baked.bind(navigation_mesh)
+	)
+
+
+func _on_navigation_baked(navigation_mesh: NavigationMesh) -> void:
+	_apply_navigation_mesh.call_deferred(navigation_mesh)
+
+
+func _apply_navigation_mesh(navigation_mesh: NavigationMesh) -> void:
+	navigation_bake_in_progress = false
+	if is_instance_valid(navigation_region):
+		navigation_region.navigation_mesh = navigation_mesh
 
 
 func _create_ui() -> void:
@@ -367,6 +430,7 @@ func _confirm_placement() -> void:
 	attraction.position = ghost.position
 	attraction.rotation.y = placement_rotation
 	add_child(attraction)
+	_request_navigation_rebake()
 	var record := PlacedAttraction.new()
 	record.instance_id = attraction.instance_id
 	record.attraction_id = selected_attraction_data.attraction_id
@@ -613,6 +677,7 @@ func _load_save() -> void:
 		_restore_shelf_stock(attraction, record.shelf_stock)
 		placed_attractions[record.instance_id] = record
 	_restore_item_boxes(state.get("item_boxes", []))
+	_request_navigation_rebake()
 
 
 func _restore_shelf_stock(node: Node, shelf_stock: Dictionary) -> void:
