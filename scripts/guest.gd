@@ -47,6 +47,8 @@ const TRASH_SCENE: PackedScene = preload("res://scenes/world/trash.tscn")
 const TRASH_DROP_DISTANCE: float = 2.25
 const TRASH_DROP_CHANCE: float = 0.1
 const TRASH_PATIENCE_DECAY_PER_SECOND: float = 6.0
+## Extra walking distance (meters) a guest will accept to avoid one person in a register line.
+const REGISTER_QUEUE_COST_PER_GUEST: float = 3.0
 
 
 func _ready() -> void:
@@ -411,7 +413,7 @@ func _find_cash_register() -> CashRegister:
 		if register == null or register.is_queued_for_deletion():
 			continue
 		var cost := (
-			float(register.get_queue_length()) * 3.0
+			float(register.get_queue_length()) * REGISTER_QUEUE_COST_PER_GUEST
 			+ global_position.distance_to(register.global_position)
 		)
 		if cost < best_cost:

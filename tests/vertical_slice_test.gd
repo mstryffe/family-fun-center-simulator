@@ -288,6 +288,14 @@ func _ready() -> void:
 	var food_income_before := Economy.income_today
 	candy_data.eat_duration_seconds = 0.01
 	arcade.state = Attraction.State.BROKEN
+	assert(food_guest._score_attraction(snack_bar) == 0.0)
+	var register_scene := load("res://scenes/world/cash_register.tscn") as PackedScene
+	var register := register_scene.instantiate() as CashRegister
+	register.data = load("res://data/cash_register.tres") as AttractionData
+	register.position = Vector3(-3.0, 0.5, 0.0)
+	add_child(register)
+	assert(register.is_in_group("cash_register"))
+	assert(food_guest._score_attraction(register) == 0.0)
 	assert(food_guest._score_attraction(snack_bar) > 0.0)
 	food_guest.state = Guest.State.CHOOSE_ACTIVITY
 	food_guest._choose_activity()
@@ -295,15 +303,40 @@ func _ready() -> void:
 	assert(food_guest.state == Guest.State.WALKING)
 	food_guest.global_position = snack_bar.get_guest_position()
 	food_guest._walk_to_destination()
+	assert(food_guest.carried_item == candy_data)
+	assert(food_guest.target_attraction == register)
+	assert(food_guest.budget == food_guest_budget_before)
+	assert(snack_bar.item_shelf.stocked_items.size() == 15)
+	food_guest.global_position = register.get_queue_position(food_guest)
+	food_guest._walk_to_destination()
+	assert(food_guest.state == Guest.State.WAITING)
+	assert(register.get_customer_ready_for_checkout() == food_guest)
+	player.current_interactable = register
+	player._interact_with_target()
 	assert(food_guest.state == Guest.State.EATING)
+	assert(food_guest.carried_item == null)
+	assert(register.guest_queue.is_empty())
 	assert(food_guest.budget == food_guest_budget_before - candy_data.retail_price)
 	assert(Economy.income_today == food_income_before + candy_data.retail_price)
+	assert(Economy.attraction_income_today.has(register.instance_id))
 	await get_tree().create_timer(0.02).timeout
 	assert(food_guest.hunger < food_guest_hunger_before - 39.0)
 	candy_data.eat_duration_seconds = 10.0
 	arcade.state = Attraction.State.IDLE
 	assert(snack_bar.item_shelf.stocked_items.size() == 15)
 	food_guest.queue_free()
+
+	var leaving_guest := guest_scene.instantiate() as Guest
+	add_child(leaving_guest)
+	leaving_guest.budget = 10.0
+	leaving_guest._pick_up_food(snack_bar)
+	assert(snack_bar.item_shelf.stocked_items.size() == 14)
+	assert(register.guest_queue.has(leaving_guest))
+	leaving_guest._begin_leaving()
+	assert(leaving_guest.carried_item == null)
+	assert(not register.guest_queue.has(leaving_guest))
+	assert(snack_bar.item_shelf.stocked_items.size() == 15)
+	leaving_guest.queue_free()
 
 	var snack_record := PlacedAttraction.new()
 	snack_record.instance_id = snack_bar.instance_id
