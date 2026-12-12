@@ -23,6 +23,7 @@ var carried_trash: bool = false
 var carried_trash_visual: MeshInstance3D
 var carried_item_box: ItemBox
 var stocking_item_box: bool = false
+var cash_change_panel: CashChangePanel
 
 
 func _ready() -> void:
@@ -63,7 +64,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_apply_mouse_look(event.relative)
 
-	if event.is_action_pressed("interact") and not event.is_echo():
+	if event.is_action_pressed("interact") and not event.is_echo() and not is_making_change():
 		_interact_with_target()
 
 
@@ -199,6 +200,29 @@ func _stock_carried_item_box(item_shelf: ItemShelf) -> void:
 	else:
 		show_interaction_feedback("Stocked %d %s items." % [stocked_count, box.data.display_name])
 	stocking_item_box = false
+
+
+## Open the register drawer so the player can click bills to make change.
+func open_cash_payment(transaction: CashTransaction) -> void:
+	if cash_change_panel == null:
+		cash_change_panel = CashChangePanel.new()
+		cash_change_panel.closed.connect(_on_cash_change_panel_closed)
+		$HUD.add_child(cash_change_panel)
+	cash_change_panel.open(transaction)
+	ui_owns_mouse = true
+	ui_movement_locked = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## Whether the register drawer is open.
+func is_making_change() -> bool:
+	return cash_change_panel != null and cash_change_panel.visible
+
+
+func _on_cash_change_panel_closed() -> void:
+	ui_owns_mouse = false
+	ui_movement_locked = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 func show_interaction_feedback(message: String) -> void:

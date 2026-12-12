@@ -313,6 +313,28 @@ func _ready() -> void:
 	assert(register.get_customer_ready_for_checkout() == food_guest)
 	player.current_interactable = register
 	player._interact_with_target()
+	var sale := register.active_transaction
+	assert(sale != null)
+	assert(player.is_making_change())
+	assert(player.ui_movement_locked)
+	assert(food_guest.state == Guest.State.WAITING)
+	assert(food_guest.budget == food_guest_budget_before)
+	assert(sale.get_tendered_cents() >= sale.total_cents)
+	for bill: int in sale.tendered_bills:
+		assert(CashTransaction.BILL_DENOMINATIONS.has(bill))
+	assert(sale.get_change_due_cents() == sale.get_tendered_cents() - sale.total_cents)
+	for bill: int in CashTransaction.make_bills(sale.get_bill_change_due()):
+		assert(sale.add_change_bill(bill))
+	assert(sale.add_change_bill(1))
+	assert(not sale.is_change_correct())
+	assert(not sale.complete())
+	sale.remove_last_change_bill()
+	assert(not sale.add_change_bill(3))
+	assert(sale.is_change_correct())
+	assert(sale.complete())
+	assert(register.active_transaction == null)
+	assert(not player.is_making_change())
+	assert(not player.ui_movement_locked)
 	assert(food_guest.state == Guest.State.EATING)
 	assert(food_guest.carried_item == null)
 	assert(register.guest_queue.is_empty())
@@ -366,6 +388,14 @@ func _ready() -> void:
 	)
 	assert(migrated_v2_save["item_boxes"][0]["item_id"] == "candy_bar")
 	assert(not migrated_v2_save.has("food_boxes"))
+
+	assert(CashTransaction.make_bills(37) == [20, 10, 5, 1, 1])
+	var coin_sale := CashTransaction.new(4.25, 3.0, "Test")
+	assert(coin_sale.tendered_bills == [5])
+	assert(coin_sale.get_change_due_cents() == 75)
+	assert(coin_sale.get_bill_change_due() == 0)
+	assert(coin_sale.get_coin_change_cents() == 75)
+	assert(coin_sale.complete())
 
 	print("Vertical slice smoke test passed")
 	get_tree().quit(0)

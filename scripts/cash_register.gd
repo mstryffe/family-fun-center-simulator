@@ -6,6 +6,13 @@ extends Attraction
 ## purchase kinds such as tokens or attraction access can be added on the guest side.
 
 signal checkout_completed(guest: Guest, total: float)
+## Emitted when a customer hands over cash and the player must make change.
+signal cash_payment_started(transaction: CashTransaction)
+
+## Sale waiting for the player to count back change, or null.
+var active_transaction: CashTransaction
+## Customer paying for active_transaction.
+var paying_guest: Guest
 
 
 func _ready() -> void:
@@ -27,6 +34,8 @@ func get_customer_ready_for_checkout() -> Guest:
 
 
 func get_interaction_prompt() -> String:
+	if active_transaction != null:
+		return "Register - making change"
 	var guest := get_customer_ready_for_checkout()
 	if guest != null:
 		return "Ring up %s ($%0.2f)" % [guest.get_checkout_summary(), guest.get_checkout_total()]
@@ -41,16 +50,77 @@ func start_guest_play(_guest: Guest) -> bool:
 
 
 func interact() -> void:
+	if active_transaction != null:
+		_show_player_feedback("Finish making change first.")
+		return
 	var guest := get_customer_ready_for_checkout()
 	if guest == null:
 		_show_player_feedback("No customer is ready to check out.")
 		return
+	if guest.get_checkout_total() > guest.budget:
+		_show_player_feedback("Customer could not afford %s." % guest.get_checkout_summary())
+		guest.cancel_checkout()
+		return
+	begin_cash_payment(guest)
+
+
+## Have the guest pay in bills. The guest is charged once the player gives correct change.
+func begin_cash_payment(guest: Guest) -> CashTransaction:
+	var transaction := CashTransaction.new(
+		guest.get_checkout_total(),
+		guest.budget,
+		guest.get_checkout_summary()
+	)
+	active_transaction = transaction
+	paying_guest = guest
+	transaction.completed.connect(_on_transaction_completed.bind(transaction))
+	transaction.cancelled.connect(_on_transaction_cancelled.bind(transaction))
+	var player := get_tree().get_first_node_in_group("player")
+	if player and player.has_method("open_cash_payment"):
+		player.open_cash_payment(transaction)
+	cash_payment_started.emit(transaction)
+	return transaction
+
+
+func _on_transaction_completed(transaction: CashTransaction) -> void:
+	if transaction != active_transaction:
+		return
+	var guest := paying_guest
+	_clear_active_transaction()
+	if not is_instance_valid(guest) or not guest.is_ready_for_checkout(self):
+		_show_player_feedback("The customer left before paying.")
+		return
 	var summary := guest.get_checkout_summary()
-	var total := guest.get_checkout_total()
 	if checkout_guest(guest):
-		_show_player_feedback("Sold %s for $%0.2f" % [summary, total])
+		_show_player_feedback("Sold %s for %s. Gave %s change." % [
+			summary,
+			CashTransaction.format_cents(transaction.total_cents),
+			CashTransaction.format_cents(transaction.get_change_due_cents()),
+		])
 	else:
 		_show_player_feedback("Customer could not afford %s." % summary)
+
+
+func _on_transaction_cancelled(transaction: CashTransaction) -> void:
+	if transaction != active_transaction:
+		return
+	_clear_active_transaction()
+	_show_player_feedback("Checkout cancelled.")
+
+
+func _clear_active_transaction() -> void:
+	active_transaction = null
+	paying_guest = null
+
+
+## If the paying customer gives up and leaves the line, abandon their sale.
+func remove_guest_from_queue(guest: Guest) -> void:
+	super.remove_guest_from_queue(guest)
+	if active_transaction != null and guest == paying_guest:
+		var transaction := active_transaction
+		_clear_active_transaction()
+		transaction.cancel()
+		_show_player_feedback("The customer got tired of waiting and left.")
 
 
 ## Charge the guest for their purchases. Returns false if they cannot pay.
