@@ -1,0 +1,90 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/cash_register.gd" id="1"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_counter"]
+size = Vector3(1.4, 1, 0.8)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_counter"]
+albedo_color = Color(0.18, 0.32, 0.5, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_top"]
+size = Vector3(1.46, 0.05, 0.86)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_top"]
+albedo_color = Color(0.85, 0.85, 0.82, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_register_base"]
+size = Vector3(0.42, 0.15, 0.36)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_register"]
+albedo_color = Color(0.12, 0.12, 0.13, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_keypad"]
+size = Vector3(0.38, 0.04, 0.16)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pole"]
+size = Vector3(0.04, 0.12, 0.04)
+
+[sub_resource type="BoxMesh" id="BoxMesh_screen"]
+size = Vector3(0.3, 0.16, 0.03)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_screen"]
+albedo_color = Color(0.1, 0.35, 0.15, 1)
+emission_enabled = true
+emission = Color(0.2, 0.9, 0.35, 1)
+emission_energy_multiplier = 0.6
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_counter"]
+size = Vector3(1.4, 1, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_register"]
+size = Vector3(0.42, 0.4, 0.36)
+
+[node name="CashRegister" type="StaticBody3D"]
+script = ExtResource("1")
+interaction_prompt = "Register"
+
+[node name="Counter" type="MeshInstance3D" parent="."]
+mesh = SubResource("BoxMesh_counter")
+surface_material_override/0 = SubResource("StandardMaterial3D_counter")
+
+[node name="CounterTop" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.525, 0)
+mesh = SubResource("BoxMesh_top")
+surface_material_override/0 = SubResource("StandardMaterial3D_top")
+
+[node name="RegisterBase" type="MeshInstance3D" parent="."]
+position = Vector3(0.3, 0.625, 0)
+mesh = SubResource("BoxMesh_register_base")
+surface_material_override/0 = SubResource("StandardMaterial3D_register")
+
+[node name="Keypad" type="MeshInstance3D" parent="."]
+position = Vector3(0.3, 0.72, -0.08)
+rotation = Vector3(-0.35, 0, 0)
+mesh = SubResource("BoxMesh_keypad")
+surface_material_override/0 = SubResource("StandardMaterial3D_register")
+
+[node name="DisplayPole" type="MeshInstance3D" parent="."]
+position = Vector3(0.3, 0.76, 0.1)
+mesh = SubResource("BoxMesh_pole")
+surface_material_override/0 = SubResource("StandardMaterial3D_register")
+
+[node name="Display" type="MeshInstance3D" parent="."]
+position = Vector3(0.3, 0.9, 0.1)
+mesh = SubResource("BoxMesh_screen")
+surface_material_override/0 = SubResource("StandardMaterial3D_screen")
+
+[node name="CheckoutSign" type="Label3D" parent="."]
+position = Vector3(-0.25, 0.75, 0.2)
+text = "CHECKOUT"
+font_size = 40
+outline_size = 8
+outline_modulate = Color(0, 0, 0, 1)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_counter")
+
+[node name="RegisterCollision" type="CollisionShape3D" parent="."]
+position = Vector3(0.3, 0.75, 0)
+shape = SubResource("BoxShape3D_register")

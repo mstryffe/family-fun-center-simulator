@@ -1,0 +1,85 @@
+[gd_scene format=3 uid="uid://ce7k51k82jpa7"]
+
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1_player"]
+[ext_resource type="Script" uid="uid://8sa1wsaqp63v" path="res://scripts/attraction.gd" id="2_attraction"]
+[ext_resource type="Script" uid="uid://cxu2k16sdbv4h" path="res://scripts/game_area_controller.gd" id="3_controller"]
+[ext_resource type="Resource" path="res://data/arcade.tres" id="4_arcade_data"]
+[ext_resource type="PackedScene" path="res://scenes/actors/guest.tscn" id="5_guest"]
+[ext_resource type="Script" uid="uid://c0v4cic472d6o" path="res://resources/attraction_data.gd" id="6_attraction_data"]
+[ext_resource type="PackedScene" path="res://scenes/world/trash_can.tscn" id="7_trash_can"]
+[ext_resource type="PackedScene" path="res://scenes/world/trash.tscn" id="8_trash"]
+[ext_resource type="Resource" path="res://data/snack_bar.tres" id="9_snack_bar_data"]
+[ext_resource type="Resource" path="res://data/candy_bar.tres" id="10_candy_bar_data"]
+[ext_resource type="Script" uid="uid://dodd1ur5o00f1" path="res://resources/shelf_item_data.gd" id="11_shelf_item_data"]
+[ext_resource type="Resource" path="res://data/cash_register.tres" id="12_cash_register_data"]
+
+[sub_resource type="Environment" id="Environment_test_room"]
+background_mode = 1
+background_color = Color(0.08, 0.1, 0.14, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.55, 0.59, 0.66, 1)
+ambient_light_energy = 0.7
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+size = Vector3(24, 0.2, 24)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_floor"]
+albedo_color = Color(0.28, 0.31, 0.34, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
+size = Vector3(24, 0.2, 24)
+
+[sub_resource type="BoxMesh" id="BoxMesh_arcade"]
+size = Vector3(1.2, 1.8, 0.7)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_arcade"]
+albedo_color = Color(0.12, 0.48, 0.8, 1)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_arcade"]
+size = Vector3(1.2, 1.8, 0.7)
+
+[node name="TestRoom" type="Node3D" unique_id=506487924]
+script = ExtResource("3_controller")
+buildable_attractions = Array[ExtResource("6_attraction_data")]([ExtResource("4_arcade_data"), ExtResource("9_snack_bar_data"), ExtResource("12_cash_register_data")])
+shelf_items = Array[ExtResource("11_shelf_item_data")]([ExtResource("10_candy_bar_data")])
+guest_scene = ExtResource("5_guest")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1523542216]
+environment = SubResource("Environment_test_room")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=1348560293]
+transform = Transform3D(0.90630776, 0.34618863, -0.24240388, 0, 0.57357645, 0.81915206, 0.42261827, -0.74240386, 0.5198368, 0, 0, 0)
+light_energy = 1.2
+
+[node name="Floor" type="StaticBody3D" parent="." unique_id=1709869114]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.1, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="Floor" unique_id=908342389]
+mesh = SubResource("BoxMesh_floor")
+surface_material_override/0 = SubResource("StandardMaterial3D_floor")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor" unique_id=565439498]
+shape = SubResource("BoxShape3D_floor")
+
+[node name="ArcadeMachine" type="StaticBody3D" parent="." unique_id=1684078096]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, -1.5)
+script = ExtResource("2_attraction")
+data = ExtResource("4_arcade_data")
+interaction_prompt = "Play the arcade machine"
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="ArcadeMachine" unique_id=527323488]
+mesh = SubResource("BoxMesh_arcade")
+surface_material_override/0 = SubResource("StandardMaterial3D_arcade")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="ArcadeMachine" unique_id=1631166144]
+shape = SubResource("BoxShape3D_arcade")
+
+[node name="Player" parent="." unique_id=224805079 instance=ExtResource("1_player")]
+unique_name_in_owner = true
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
+
+[node name="TrashCan" parent="." unique_id=1647648941 instance=ExtResource("7_trash_can")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3, 0, -2)
+
+[node name="Trash" parent="." unique_id=1678834946 instance=ExtResource("8_trash")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3, 0.05, 2)

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="FoodItemData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/food_item_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+item_id = "candy_bar"
+display_name = "Candy Bar"
+item_type = 0
+retail_price = 5.0
+visual_size = Vector3(0.15, 0.045, 0.065)
+visual_color = Color(0.78, 0.12, 0.13, 1)
+shelf_footprint = Vector2(0.17, 0.08)
+box_footprint = Vector2(0.17, 0.08)
+items_per_box = 16
+box_purchase_price = 40.0
+eat_duration_seconds = 10.0
+hunger_satiation = 40.0
